@@ -1,7 +1,8 @@
-"""Chapter 11: Stacking Models Together -- code from the book, run top to bottom."""
+"""Chapter 11: Stacking Models Together -- the code from the book, run top to bottom."""
 
 
 # Why Combine Different Models
+
 import numpy as np
 import pandas as pd
 
@@ -32,7 +33,8 @@ from lightgbm import LGBMRegressor
 
 X = homes.drop(columns="bill")
 y = homes["bill"]
-X_train, X_val, y_train, y_val = train_test_split(X, y, test_size=0.25, random_state=0)
+X_train, X_val, y_train, y_val = train_test_split(X, y, test_size=0.25,
+                                                  random_state=0)
 
 def mae(predicted):
     return round(mean_absolute_error(y_val, predicted), 1)
@@ -56,6 +58,9 @@ for name, rows in [("pump works", works), ("all others", ~works)]:
     print(name, rows.sum(), round(err_linear[rows].mean(), 1),
           round(err_boost[rows].mean(), 1))
 
+
+# Voting Revisited
+
 print(mae((p_linear + p_boost) / 2))
 
 for w in [0, 0.2, 0.4, 0.5, 0.6, 0.8, 1]:
@@ -71,9 +76,13 @@ def make_knn():
     return make_pipeline(StandardScaler(), KNeighborsRegressor(n_neighbors=10))
 
 knn = make_knn().fit(X_train, y_train)
-vote = VotingRegressor([("linear", LinearRegression()), ("boost", make_boost()),
+vote = VotingRegressor([("linear", LinearRegression()),
+                        ("boost", make_boost()),
                         ("knn", make_knn())]).fit(X_train, y_train)
 print(mae(knn.predict(X_val)), mae(vote.predict(X_val)))
+
+
+# Building a Stacked Model
 
 seen = pd.DataFrame({"linear": linear.predict(X_train),
                      "boost": boost.predict(X_train)})
@@ -85,6 +94,9 @@ print(mae(meta.predict(fresh)))
 
 print(round(mean_absolute_error(y_train, seen["linear"]), 1),
       round(mean_absolute_error(y_train, seen["boost"]), 1))
+
+
+# Training the Meta Model Correctly
 
 from sklearn.model_selection import cross_val_predict
 
@@ -100,12 +112,14 @@ print(mae(meta.predict(fresh)))
 
 from sklearn.ensemble import StackingRegressor
 
-stack = StackingRegressor([("linear", LinearRegression()), ("boost", make_boost())],
+stack = StackingRegressor([("linear", LinearRegression()),
+                           ("boost", make_boost())],
                           final_estimator=LinearRegression(), cv=5)
 stack.fit(X_train, y_train)
 print(stack.final_estimator_.coef_.round(2), mae(stack.predict(X_val)))
 
-stack3 = StackingRegressor([("linear", LinearRegression()), ("boost", make_boost()),
+stack3 = StackingRegressor([("linear", LinearRegression()),
+                            ("boost", make_boost()),
                             ("knn", make_knn())],
                            final_estimator=LinearRegression(), cv=5)
 stack3.fit(X_train, y_train)
@@ -116,17 +130,22 @@ print(stack3.transform(home).round(1))
 print(round(stack3.final_estimator_.intercept_, 1))
 print(round(stack3.predict(home)[0]), y_val.loc[672])
 
+
+# When Stacking Helps and When It Does Not
+
 from sklearn.model_selection import RepeatedKFold, cross_val_score
 
 folds = RepeatedKFold(n_splits=5, n_repeats=4, random_state=0)
 
 def fold_scores(model):
-    return -cross_val_score(model, X, y, cv=folds, scoring="neg_mean_absolute_error")
+    return -cross_val_score(model, X, y, cv=folds,
+                            scoring="neg_mean_absolute_error")
 
 s_linear = fold_scores(LinearRegression())
 s_boost = fold_scores(make_boost())
 s_stack = fold_scores(stack)
-print(round(s_linear.mean(), 2), round(s_boost.mean(), 2), round(s_stack.mean(), 2))
+print(round(s_linear.mean(), 2), round(s_boost.mean(), 2),
+      round(s_stack.mean(), 2))
 print((s_stack < np.minimum(s_linear, s_boost)).sum(), "of", len(s_stack))
 
 from sklearn.ensemble import RandomForestRegressor
@@ -144,3 +163,35 @@ def add_saving(data):
 
 better = LinearRegression().fit(add_saving(X_train), y_train)
 print(mae(better.predict(add_saving(X_val))))
+
+
+# Practice and Review
+
+from sklearn.linear_model import RidgeCV
+
+ridge = StackingRegressor([("linear", LinearRegression()),
+                           ("boost", make_boost())],
+                          final_estimator=RidgeCV(), cv=5)
+ridge.fit(X_train, y_train)
+print(ridge.final_estimator_.coef_.round(2), mae(ridge.predict(X_val)))
+
+through = StackingRegressor([("linear", LinearRegression()),
+                             ("boost", make_boost())],
+                            final_estimator=LinearRegression(), cv=5,
+                            passthrough=True)
+through.fit(X_train, y_train)
+weights = through.final_estimator_.coef_[:2]
+print(weights.round(2), mae(through.predict(X_val)))
+
+def make_small():
+    return LGBMRegressor(n_estimators=300, learning_rate=0.05,
+                         num_leaves=3, verbose=-1)
+
+small = make_small().fit(X_train, y_train)
+p_small = small.predict(X_val)
+print(round(np.corrcoef(y_val - p_linear, y_val - p_small)[0, 1], 2))
+alike = StackingRegressor([("linear", LinearRegression()),
+                           ("boost", make_small())],
+                          final_estimator=LinearRegression(), cv=5)
+alike.fit(X_train, y_train)
+print(mae(p_small), mae(alike.predict(X_val)))
