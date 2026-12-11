@@ -1,13 +1,16 @@
-"""Chapter 9: Opening the Black Box with SHAP -- code from the book, run top to bottom."""
+"""Chapter 9: Opening the Black Box with SHAP -- the code from the book, run top to bottom."""
+
+
+# Why Black-Box Models Need Explaining
+
+# %pip install shap  # run this line in a notebook
 
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import train_test_split
-from lightgbm import LGBMRegressor
 from sklearn.metrics import mean_absolute_error
+from lightgbm import LGBMRegressor
 
-
-# Why Black Box Models Need Explaining
 rng = np.random.default_rng(21)
 n = 4000
 cards = pd.DataFrame({
@@ -28,11 +31,16 @@ print(cards.head(3).to_string(index=False))
 
 X = cards.drop(columns="limit")
 y = cards["limit"]
-X_train, X_val, y_train, y_val = train_test_split(X, y, test_size=0.25, random_state=0)
+X_train, X_val, y_train, y_val = train_test_split(X, y, test_size=0.25,
+                                                  random_state=0)
 
-model = LGBMRegressor(n_estimators=500, learning_rate=0.05, random_state=0, verbose=-1)
+model = LGBMRegressor(n_estimators=500, learning_rate=0.05, random_state=0,
+                      verbose=-1)
 model.fit(X_train, y_train)
-print(round(mean_absolute_error(y_val, model.predict(X_val))))
+print(round(mean_absolute_error(y_val, model.predict(X_val))))  # 320
+
+
+# How SHAP Values Work
 
 from itertools import permutations
 
@@ -41,7 +49,7 @@ def bank(high_income, long_job, missed):
     return 7000 + 6000 * high_income + 2000 * long_job - penalty
 
 applicant = {"income": 1, "job": 0, "missed": 1}
-print(bank(**{"high_income": 1, "long_job": 0, "missed": 1}))
+print(bank(1, 0, 1))  # 12000
 
 everyone = [(a, b, c) for a in (0, 1) for b in (0, 1) for c in (0, 1)]
 
@@ -64,11 +72,14 @@ for order in permutations(["income", "job", "missed"]):
     print(" ".join(order), [round(added[f]) for f in ["income", "job", "missed"]])
 print({f: round(t / 6) for f, t in totals.items()})
 
+
+# Explaining a Single Prediction
+
 import shap
 
 explainer = shap.TreeExplainer(model)
 values = explainer.shap_values(X_val)
-print(round(explainer.expected_value))
+print(round(explainer.expected_value))  # 11812
 
 predicted = model.predict(X_val)
 refused = int(np.argsort(predicted)[12])
@@ -79,8 +90,11 @@ reasons = pd.Series(values[refused], index=X.columns)
 print(reasons.round().to_string())
 print(round(explainer.expected_value + reasons.sum()))
 
-print(pd.Series(np.abs(values).mean(axis=0),
-                index=X.columns).sort_values(ascending=False).round().to_string())
+
+# Explaining the Whole Model
+
+strength = pd.Series(np.abs(values).mean(axis=0), index=X.columns)
+print(strength.sort_values(ascending=False).round().to_string())
 
 band = pd.cut(X_val["income"], [0, 40000, 70000, 100000, 200000],
               labels=["under 40k", "40 to 70k", "70 to 100k", "over 100k"])
@@ -89,3 +103,28 @@ missed_effect = pd.DataFrame({"effect": values[:, list(X.columns).index("missed"
                               "missed": X_val["missed"].values})
 print(missed_effect[missed_effect["missed"] > 0]
       .groupby("band", observed=True)["effect"].mean().round().to_string())
+
+
+# Reading Summary Plots
+
+shap.summary_plot(values, X_val)
+
+
+# Practice and Review
+
+liked = int(np.argsort(predicted)[-1])
+print(pd.DataFrame({"value": X_val.iloc[liked].astype(int),
+                    "shap": values[liked].round()}).to_string())
+print(round(predicted[liked]))
+
+def bank(high_income, long_job, missed):
+    return 7000 + 6000 * high_income + 2000 * long_job - 3000 * missed
+
+totals = {"income": 0, "job": 0, "missed": 0}
+for order in permutations(["income", "job", "missed"]):
+    added = {}
+    for i, feature in enumerate(order):
+        added[feature] = known(order[:i + 1]) - known(order[:i])
+        totals[feature] += added[feature]
+    print(" ".join(order), [round(added[f]) for f in ["income", "job", "missed"]])
+print({f: round(t / 6) for f, t in totals.items()})
