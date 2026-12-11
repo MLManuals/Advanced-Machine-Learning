@@ -1,4 +1,4 @@
-# Chapter 12: Nested Cross Validation
+# Chapter 12: Nested Cross-Validation
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/MLManuals/Advanced-Machine-Learning/blob/main/chapter12_nested_cross_validation/notebook.ipynb)
 
