@@ -1,7 +1,8 @@
-"""Chapter 2: Feature Engineering That Actually Works -- code from the book, run top to bottom."""
+"""Chapter 2: Feature Engineering That Actually Works -- the code from the book, run top to bottom."""
 
 
 # Why Features Matter Most
+
 import numpy as np
 import pandas as pd
 
@@ -35,17 +36,20 @@ def score(columns):
     return round(mean_absolute_error(val["rent"], model.predict(val[columns])))
 
 base = ["area", "rooms", "station_km", "built", "centre"]
-print(score(base))
+print(score(base))  # 188
 
 from sklearn.ensemble import RandomForestRegressor
 
 train, val = train_test_split(flats, test_size=0.25, random_state=0)
 forest = RandomForestRegressor(random_state=0).fit(train[base], train["rent"])
-print(round(mean_absolute_error(val["rent"], forest.predict(val[base]))))
+print(round(mean_absolute_error(val["rent"], forest.predict(val[base]))))  # 154
+
+
+# Interaction and Polynomial Features
 
 flats["area_x_centre"] = flats["area"] * flats["centre"]
 step1 = base + ["area_x_centre"]
-print(score(step1))
+print(score(step1))  # 161
 
 train, val = train_test_split(flats, test_size=0.25, random_state=0)
 model = LinearRegression().fit(train[step1], train["rent"])
@@ -55,7 +59,10 @@ print(errors.groupby(bands, observed=True).mean().round())
 
 flats["station_km_sq"] = flats["station_km"] ** 2
 step2 = step1 + ["station_km_sq"]
-print(score(step2))
+print(score(step2))  # 133
+
+
+# Binning Continuous Values
 
 flats["era"] = pd.cut(flats["built"], bins=[1900, 1950, 1990, 2021],
                       labels=["old", "middle", "new"], right=False)
@@ -64,11 +71,17 @@ print(flats["era"].value_counts())
 eras = pd.get_dummies(flats["era"], prefix="era", dtype=int)
 flats = flats.join(eras)
 step3 = step2 + list(eras.columns)
-print(score(step3))
+print(score(step3))  # 93
+
+
+# Building Domain-Specific Features
 
 flats["area_per_room"] = flats["area"] / flats["rooms"]
 step4 = step3 + ["area_per_room"]
-print(score(step4))
+print(score(step4))  # 62
+
+
+# A Feature Engineering Checklist
 
 def add_features(d):
     d = d.copy()
@@ -86,4 +99,27 @@ from sklearn.model_selection import cross_val_score
 model = make_pipeline(FunctionTransformer(add_features), LinearRegression())
 scores = cross_val_score(model, flats[base], flats["rent"], cv=5,
                          scoring="neg_mean_absolute_error")
-print(round(-scores.mean()))
+print(round(-scores.mean()))  # 60
+
+
+# Practice and Review
+
+ideas = {"interaction": ["area_x_centre"],
+         "curve": ["station_km_sq"],
+         "era bins": list(eras.columns),
+         "area per room": ["area_per_room"]}
+for name, cols in ideas.items():
+    kept = [c for c in step4 if c not in cols]
+    print(name, score(kept))
+
+flats["station_exp"] = np.exp(-flats["station_km"])
+step_exp = [c if c != "station_km_sq" else "station_exp" for c in step4]
+print(score(step_exp))  # 51
+
+flats["era_q"] = pd.qcut(flats["built"], 3)
+print(flats["era_q"].value_counts().sort_index())
+
+equal = pd.get_dummies(flats["era_q"], prefix="eq", dtype=int)
+flats = flats.join(equal)
+no_era = [c for c in step4 if not c.startswith("era_")]
+print(score(no_era + list(equal.columns)))  # 93
