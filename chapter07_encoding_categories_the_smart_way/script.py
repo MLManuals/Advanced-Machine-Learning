@@ -1,13 +1,16 @@
-"""Chapter 7: Encoding Categories the Smart Way -- code from the book, run top to bottom."""
+"""Chapter 7: Encoding Categories the Smart Way -- the code from the book, run top to bottom."""
+
+
+# Where One-Hot Encoding Breaks Down
+
+# %pip install catboost  # run this line in a notebook
 
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import train_test_split
-from lightgbm import LGBMRegressor
 from sklearn.metrics import mean_absolute_error
+from lightgbm import LGBMRegressor
 
-
-# Where One Hot Encoding Breaks Down
 rng = np.random.default_rng(11)
 n = 6000
 codes = [f"{c:04d}" for c in range(1000, 1300)]
@@ -28,7 +31,7 @@ print(bikes.head(3).to_string(index=False))
 
 counts = bikes["postcode"].value_counts()
 print(bikes["postcode"].nunique(), counts.max(), int(counts.median()),
-      (counts <= 5).sum())
+      (counts <= 5).sum())  # 298 101 5 151
 
 X = bikes.drop(columns="price")
 y = bikes["price"]
@@ -41,7 +44,7 @@ def model():
                          random_state=0, verbose=-1)
 
 blind = model().fit(X_train[numbers], y_train)
-print(round(mean_absolute_error(y_val, blind.predict(X_val[numbers]))))
+print(round(mean_absolute_error(y_val, blind.predict(X_val[numbers]))))  # 85
 
 wide_train = pd.get_dummies(X_train[numbers + ["postcode"]],
                             columns=["postcode"], dtype=int)
@@ -49,7 +52,11 @@ wide_val = pd.get_dummies(X_val[numbers + ["postcode"]],
                           columns=["postcode"], dtype=int)
 wide_val = wide_val.reindex(columns=wide_train.columns, fill_value=0)
 hot = model().fit(wide_train, y_train)
-print(wide_train.shape[1], round(mean_absolute_error(y_val, hot.predict(wide_val))))
+print(wide_train.shape[1],
+      round(mean_absolute_error(y_val, hot.predict(wide_val))))  # 296 36
+
+
+# Target Encoding
 
 means = y_train.groupby(X_train["postcode"]).mean().round()
 print(means.head(4).to_string())
@@ -81,7 +88,11 @@ safe = encoded_model().fit(X_train[numbers + ["postcode"]], y_train)
 print(round(mean_absolute_error(y_val, safe.predict(X_val[numbers + ["postcode"]]))))
 
 wider = encoded_model(parts=20).fit(X_train[numbers + ["postcode"]], y_train)
-print(round(mean_absolute_error(y_val, wider.predict(X_val[numbers + ["postcode"]]))))
+guess = wider.predict(X_val[numbers + ["postcode"]])
+print(round(mean_absolute_error(y_val, guess)))  # 33
+
+
+# Leave-One-Out Encoding
 
 group_total = y_train.groupby(X_train["postcode"]).transform("sum")
 group_size = X_train.groupby("postcode")["age"].transform("count")
@@ -92,6 +103,9 @@ loo_train["postcode_mean"] = left_out
 m = model().fit(loo_train, y_train)
 print(round(mean_absolute_error(y_train, m.predict(loo_train))),
       round(mean_absolute_error(y_val, m.predict(with_mean(X_val, means)))))
+
+
+# Handling High-Cardinality Features
 
 rare = X_val["postcode"].map(X_train["postcode"].value_counts()).fillna(0) <= 5
 totals = y_train.groupby(X_train["postcode"]).sum()
@@ -114,7 +128,7 @@ def grouped(frame):
 g_train = grouped(X_train)
 g_val = grouped(X_val).reindex(columns=g_train.columns, fill_value=0)
 m = model().fit(g_train, y_train)
-print(g_train.shape[1], round(mean_absolute_error(y_val, m.predict(g_val))))
+print(g_train.shape[1], round(mean_absolute_error(y_val, m.predict(g_val))))  # 65 36
 
 sizes_all = X_train["postcode"].value_counts()
 
@@ -124,14 +138,18 @@ def with_count(frame):
     return out
 
 m = model().fit(with_count(X_train), y_train)
-print(round(mean_absolute_error(y_val, m.predict(with_count(X_val)))))
+print(round(mean_absolute_error(y_val, m.predict(with_count(X_val)))))  # 72
 
 from catboost import CatBoostRegressor
 
 native = CatBoostRegressor(iterations=400, learning_rate=0.05, depth=6,
                            random_seed=0, verbose=0, cat_features=["postcode"])
 native.fit(X_train[numbers + ["postcode"]], y_train)
-print(round(mean_absolute_error(y_val, native.predict(X_val[numbers + ["postcode"]]))))
+guess = native.predict(X_val[numbers + ["postcode"]])
+print(round(mean_absolute_error(y_val, guess)))  # 32
+
+
+# Avoiding Encoding Leakage
 
 rng = np.random.default_rng(5)
 bikes["seller"] = [f"s{i}" for i in rng.integers(0, 1500, n)]
@@ -156,4 +174,36 @@ honest = make_pipeline(
                         ["seller"])], remainder="passthrough"),
     model())
 honest.fit(X_train[numbers + ["seller"]], y_train)
-print(round(mean_absolute_error(y_val, honest.predict(X_val[numbers + ["seller"]]))))
+guess = honest.predict(X_val[numbers + ["seller"]])
+print(round(mean_absolute_error(y_val, guess)))  # 86
+
+
+# Practice and Review
+
+rng = np.random.default_rng(5)
+bikes["seller"] = [f"s{i}" for i in rng.integers(0, 50, n)]
+X = bikes.drop(columns="price")
+X_train, X_val, y_train, y_val = train_test_split(X, y, test_size=0.25,
+                                                  random_state=0)
+seller_means = y_train.groupby(X_train["seller"]).mean()
+m = model().fit(with_seller(X_train), y_train)
+print(round(mean_absolute_error(y_train, m.predict(with_seller(X_train)))),
+      round(mean_absolute_error(y_val, m.predict(with_seller(X_val)))))  # 66 87
+
+X = bikes.drop(columns=["price", "seller"])
+X_train, X_val, y_train, y_val = train_test_split(X, y, test_size=0.25,
+                                                  random_state=0)
+for k in [0, 1, 2, 3, 5, 10]:
+    smoothed = (totals + k * average) / (sizes + k)
+    m = model().fit(with_mean(X_train, smoothed), y_train)
+    guess = m.predict(with_mean(X_val, smoothed))
+    print(k, round(mean_absolute_error(y_val[rare], guess[rare.values])),
+          round(mean_absolute_error(y_val, guess), 1))
+
+for bar in [5, 20, 50]:
+    common = sizes[sizes >= bar].index
+    g_train = grouped(X_train)
+    g_val = grouped(X_val).reindex(columns=g_train.columns, fill_value=0)
+    m = model().fit(g_train, y_train)
+    print(bar, g_train.shape[1],
+          round(mean_absolute_error(y_val, m.predict(g_val)), 1))
