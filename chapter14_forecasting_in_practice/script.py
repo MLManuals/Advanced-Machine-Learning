@@ -1,6 +1,8 @@
-"""Chapter 14: Forecasting in Practice -- code from the book, run top to bottom."""
+"""Chapter 14: Forecasting in Practice -- the code from the book, run top to bottom."""
 
-# --- setup copied from an earlier chapter so this file runs on its own ---
+
+# Moving Averages and Smoothing
+
 import numpy as np
 import pandas as pd
 
@@ -21,11 +23,7 @@ noise = rng.normal(0, 12, n)
 total = trend + weekend + season + promo_lift + noise
 bakery = pd.DataFrame({"date": days, "promo": promo,
                        "sales": total.round().clip(min=0).astype(int)})
-print(bakery.head(3).to_string(index=False))
 
-# --- this chapter ---
-
-# Moving Averages and Smoothing
 from sklearn.metrics import mean_absolute_error
 
 shop = bakery.copy()
@@ -43,12 +41,18 @@ for name in ["avg_7", "avg_28"]:
     error = mean_absolute_error(shop["sales"][future], shop[name][future])
     print(name, round(error, 1))
 
+
+# Lag and Rolling Window Features
+
 shop["promo_last_week"] = shop["promo"].shift(7)
 shop["dow"] = shop["date"].dt.dayofweek
 shop["month"] = shop["date"].dt.month
 ready = shop.dropna().reset_index(drop=True)
 preview = ready[["date", "sales", "last_week", "avg_7", "promo", "promo_last_week"]]
 print(preview.head(2).to_string(index=False))
+
+
+# Forecasting With Gradient Boosting
 
 from lightgbm import LGBMRegressor
 
@@ -58,7 +62,8 @@ train = ready[ready["date"].dt.year < 2024]
 test = ready[ready["date"].dt.year == 2024]
 
 change = train["sales"] - train["last_week"]
-booster = LGBMRegressor(n_estimators=400, learning_rate=0.03, num_leaves=31, verbose=-1)
+booster = LGBMRegressor(n_estimators=400, learning_rate=0.03,
+                        num_leaves=31, verbose=-1)
 booster.fit(train[features], change)
 boost_forecast = booster.predict(test[features]) + test["last_week"]
 print(round(mean_absolute_error(test["sales"], boost_forecast), 1))
@@ -67,6 +72,9 @@ importance = sorted(zip(features, booster.feature_importances_),
                     key=lambda pair: -pair[1])
 for name, value in importance:
     print(name, int(value))
+
+
+# Combining Different Forecasts
 
 from sklearn.linear_model import LinearRegression
 
@@ -86,3 +94,31 @@ combined = (boost_forecast + line_forecast) / 2
 print("boosting", round(mean_absolute_error(test["sales"], boost_forecast), 1))
 print("linear", round(mean_absolute_error(test["sales"], line_forecast), 1))
 print("combined", round(mean_absolute_error(test["sales"], combined), 1))
+
+
+# Practice and Review
+
+level = LGBMRegressor(n_estimators=400, learning_rate=0.03,
+                      num_leaves=31, verbose=-1)
+level.fit(train[features], train["sales"])
+level_forecast = level.predict(test[features])
+print(round(mean_absolute_error(test["sales"], level_forecast), 1))
+print(train["sales"].max(), test["sales"].max())
+
+for w in [0.5, 0.6, 0.7, 0.8]:
+    blend = w * boost_forecast + (1 - w) * line_forecast
+    print(w, round(mean_absolute_error(test["sales"], blend), 2))
+
+shop["lag_14"] = shop["sales"].shift(14)
+ready14 = shop.dropna().reset_index(drop=True)
+features14 = features + ["lag_14"]
+train14 = ready14[ready14["date"].dt.year < 2024]
+test14 = ready14[ready14["date"].dt.year == 2024]
+booster14 = LGBMRegressor(n_estimators=400, learning_rate=0.03,
+                          num_leaves=31, verbose=-1)
+booster14.fit(train14[features14], train14["sales"] - train14["last_week"])
+forecast14 = booster14.predict(test14[features14]) + test14["last_week"]
+print(round(mean_absolute_error(test14["sales"], forecast14), 1))
+ranked = sorted(zip(features14, booster14.feature_importances_),
+                key=lambda pair: -pair[1])
+print([name for name, value in ranked][:3])
