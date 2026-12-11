@@ -64,6 +64,12 @@ print(score(step2))  # 133
 
 # Binning Continuous Values
 
+train, val = train_test_split(flats, test_size=0.25, random_state=0)
+model = LinearRegression().fit(train[step2], train["rent"])
+leftover = flats["rent"] - model.predict(flats[step2])
+decade = flats["built"] // 10 * 10
+print(leftover.groupby(decade).mean().round())
+
 flats["era"] = pd.cut(flats["built"], bins=[1900, 1950, 1990, 2021],
                       labels=["old", "middle", "new"], right=False)
 print(flats["era"].value_counts())
