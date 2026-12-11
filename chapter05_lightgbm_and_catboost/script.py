@@ -3,7 +3,7 @@
 
 # Training a LightGBM Model
 
-%pip install catboost
+# %pip install catboost  # run this line in a notebook
 
 import numpy as np
 import pandas as pd
